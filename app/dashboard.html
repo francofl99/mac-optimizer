@@ -168,6 +168,11 @@ code { font: 12px var(--mono); }
 .drow .num { text-align: right; font-size: 12px; white-space: nowrap; }
 .nrow { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; }
 .nrow > span:first-child { color: var(--muted); }
+.kvrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; font-size: 13px; }
+.kvrow > span:first-child { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kvrow > span:first-child small { color: var(--faint); font-size: 11px; margin-left: 5px; }
+.kvrow > .num { white-space: nowrap; text-align: right; }
+.proc.batt { grid-template-columns: minmax(0, 1fr) 64px 52px; }
 .nnote { font-size: 12px; color: var(--muted); }
 .nstatus { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
 .nstatus .badge { margin-top: 1px; }
@@ -266,6 +271,7 @@ details.changes ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4p
   <div class="tabs" role="tablist" aria-label="Sección">
     <button role="tab" data-tab="perf" aria-selected="true">Rendimiento<span class="pill accent" id="perfCount"></span></button>
     <button role="tab" data-tab="sec" aria-selected="false">Seguridad<span class="pill" id="secCount"></span></button>
+    <button role="tab" data-tab="android" aria-selected="false">Android<span class="pill accent" id="andCount"></span></button>
   </div>
   <span class="spacer"></span>
   <span class="live"><span class="dot" id="dot"></span><span id="liveTs">conectando…</span></span>
@@ -306,6 +312,23 @@ details.changes ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4p
       </div>
       <div class="table" id="secFindings"></div>
     </div>
+    <div class="pane" data-only="android">
+      <div class="summary" id="andSummary"><p class="empty">Conecta tu Android por USB (o Depuración inalámbrica) y toca <b>Nuevo repaso</b>.</p></div>
+      <div class="acthead">
+        <h2 id="andActTitle">Acciones Android</h2>
+        <span class="bd" id="andActBreakdown"></span>
+        <span class="spacer"></span>
+        <label class="repsel">Repaso <select id="andReportSel" aria-label="Repaso Android"></select></label>
+        <button id="andResetBatt" title="Reinicia dumpsys batterystats para medir el drenaje limpio (8-24 h)">Resetear batería</button>
+        <button id="andAnalyze" class="primary" title="Recolectar datos por ADB y generar un repaso con Claude">Nuevo repaso</button>
+      </div>
+      <div class="table" id="andFindings"></div>
+      <div class="sect hist">
+        <div class="sh"><b>Entre repasos</b><span id="andHistSub"></span></div>
+        <div class="sparks" id="andHistory"></div>
+        <div id="andChanges"></div>
+      </div>
+    </div>
   </div>
 
   <div class="right">
@@ -332,6 +355,25 @@ details.changes ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4p
       </div>
     </div>
     <div class="pane" data-only="sec" id="secAreas"></div>
+    <div class="pane" data-only="android">
+      <div class="sect mod">
+        <div class="sh"><b>Batería y wakelocks</b><span id="andBattSub"></span></div>
+        <div class="rows" id="andBattRows"></div>
+      </div>
+      <div class="sect mod">
+        <div class="sh"><b>Procesos en vivo</b><span id="andProcSub"></span></div>
+        <div class="rows" id="andProcs"></div>
+      </div>
+      <div class="sect mod">
+        <div class="sh"><b>Almacenamiento</b><span id="andDiskSub"></span></div>
+        <div class="stack" id="andDiskStack"></div>
+        <div class="dlegend" id="andDiskLegend"></div>
+      </div>
+      <div class="sect mod">
+        <div class="sh"><b>Ajustes y rollbacks</b><span id="andCfgSub"></span></div>
+        <div class="rows" id="andCfgRows"></div>
+      </div>
+    </div>
   </div>
 </div>
 </div>
@@ -384,8 +426,8 @@ details.changes ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4p
 
 <script>
 const $ = id => document.getElementById(id);
-const AREAS = { disk: "Disco", ram: "RAM", cpu: "CPU", battery: "Batería", startup: "Arranque", git: "Git" };
-const AREA_NOUN = { disk: "disco", ram: "RAM", cpu: "CPU", battery: "batería", startup: "arranque", git: "git" };
+const AREAS = { disk: "Disco", storage: "Disco", ram: "RAM", cpu: "CPU", battery: "Batería", startup: "Arranque", git: "Git", bloatware: "Bloatware", privacy: "Privacidad" };
+const AREA_NOUN = { disk: "disco", storage: "disco", ram: "RAM", cpu: "CPU", battery: "batería", startup: "arranque", git: "git", bloatware: "bloatware", privacy: "privacidad" };
 const KIND_COLORS = { docker: "var(--c1)", cache: "var(--c4)", app: "var(--c2)", dev: "var(--c3)", user: "var(--c5)", system: "var(--c6)" };
 const RISK_LVL = { bajo: "ok", medio: "warn", alto: "bad" };
 const SUDO = /\bsudo\b/;
@@ -440,7 +482,9 @@ function renderTab() {
   document.querySelectorAll("[data-only]").forEach(el => el.hidden = el.dataset.only !== tab);
   $("body").classList.toggle("wide", tab === "sec");
   renderLiveTs();
-  if (tab === "perf") renderBand(); else renderSecurity();
+  if (tab === "perf") renderBand();
+  else if (tab === "sec") renderSecurity();
+  else { renderAndroid(); loadAndroidLive(true); }
 }
 
 function setTab(t) {
@@ -453,9 +497,13 @@ function renderLiveTs() {
   const sr = security?.result;
   const txt = tab === "sec"
     ? security?.status === "running" ? "revisando…" : sr ? `chequeo ${fmtShort(sr.ts)} · cada 10 min` : "revisando…"
+    : tab === "android"
+    ? !andLive ? "buscando ADB…" : andLive.connected
+      ? `${andLive.device?.model || "Android"} · ${(andLive.device?.transport || "usb").toUpperCase()} · en vivo`
+      : "sin dispositivo ADB"
     : liveOk == null ? "conectando…" : liveOk ? "en vivo · cada 15 s" : "sin conexión";
   $("liveTs").textContent = txt;
-  $("dot").classList.toggle("stale", tab === "perf" ? liveOk === false : security?.status === "error");
+  $("dot").classList.toggle("stale", tab === "perf" ? liveOk === false : tab === "sec" ? security?.status === "error" : !andLive?.connected);
 }
 
 function areaChart(pts, since, now, lo, hi, color) {
@@ -1104,7 +1152,9 @@ async function setStatus(id, status) {
 
 function toggleExpand(key, refocus) {
   expanded.has(key) ? expanded.delete(key) : expanded.add(key);
-  key.startsWith("s:") ? renderSecurity() : renderFindings();
+  if (key.startsWith("s:")) renderSecurity();
+  else if (key.startsWith("a:")) renderAndroidFindings();
+  else renderFindings();
   if (refocus) document.querySelector(`.ti[data-expand="${CSS.escape(key)}"]`)?.focus();
 }
 
@@ -1119,6 +1169,12 @@ async function runFinding(f) {
 }
 
 document.addEventListener("change", e => {
+  const aid = e.target.dataset?.andPick;
+  if (aid) {
+    const f = andReport.findings.find(x => x.id === aid), set = new Set(andPickedOf(f));
+    e.target.checked ? set.add(e.target.value) : set.delete(e.target.value);
+    andPicks.set(aid, set); renderAndroidFindings(); return;
+  }
   const id = e.target.dataset?.pick; if (!id) return;
   const f = report.findings.find(x => x.id === id), set = new Set(pickedOf(f));
   e.target.checked ? set.add(e.target.value) : set.delete(e.target.value);
@@ -1136,6 +1192,7 @@ document.addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.tab) setTab(t.dataset.tab);
   else if (t.id === "toggleResolved") { showResolved = !showResolved; renderFindings(); }
+  else if (t.id === "andToggleResolved") { andShowResolved = !andShowResolved; renderAndroidFindings(); }
   else if (t.id === "speedBtn") startSpeed();
   else if (t.id === "scanBtn") startScan();
   else if (t.id === "devToggle") { showDevices = !showDevices; renderDevices(); }
@@ -1152,35 +1209,42 @@ document.addEventListener("click", async e => {
     const f = report.findings.find(x => x.id === (t.dataset.pickAll || t.dataset.pickNone));
     picks.set(f.id, new Set(t.dataset.pickAll ? pickable(f).map(i => i.key) : [])); renderFindings();
   }
+  else if (t.dataset.andPickAll || t.dataset.andPickNone) {
+    const f = andReport.findings.find(x => x.id === (t.dataset.andPickAll || t.dataset.andPickNone));
+    andPicks.set(f.id, new Set(t.dataset.andPickAll ? pickable(f).map(i => i.key) : [])); renderAndroidFindings();
+  }
   else if (t.dataset.run) runFinding(report.findings.find(f => f.id === t.dataset.run));
+  else if (t.dataset.andRun) runAndroidFinding(andReport.findings.find(f => f.id === t.dataset.andRun));
   else if (t.dataset.openJob) openJob(t.dataset.openJob);
   else if (t.dataset.set) setStatus(t.dataset.id, t.dataset.set);
+  else if (t.dataset.andSet) setAndroidStatus(t.dataset.id, t.dataset.andSet);
 });
 const JOB_LABEL = {
   running: () => `<span class="spin"></span>Ejecutando…`,
-  ok: j => j.finding === "__analysis__" ? `✔ Repaso generado en ${j.duration}s` : `✔ Terminó OK en ${j.duration}s · marcado como hecho`,
+  ok: j => (j.finding === "__analysis__" || j.finding === "__android_analysis__") ? `✔ Repaso generado en ${j.duration}s` : `✔ Terminó OK en ${j.duration}s · marcado como hecho`,
   needs_input: j => `⚠ El comando pidió confirmación interactiva y se cortó (código ${j.code}). Probablemente no se aplicó nada.`,
   error: j => `✘ Falló (código ${j.code}) en ${j.duration}s`,
   cancelled: () => `Detenido`,
 };
 const JOB_ICON = { running: `<span class="spin"></span>`, ok: "✔", needs_input: "⚠", error: "✘", cancelled: "■" };
 const JOB_COLOR = { ok: "var(--ok)", needs_input: "var(--warn)", error: "var(--bad)" };
-const runningFor = id => Object.values(jobs).find(j => j.finding === id && j.status === "running");
+const runningFor = (id, scope = "mac") => Object.values(jobs).find(j => j.finding === id && (j.scope || "mac") === scope && j.status === "running");
 const riskBadge = f => f ? `<span class="badge b-${RISK_LVL[f.risk] || "warn"}">riesgo ${esc(f.risk)}</span>` : "";
 
 function openRun(f) {
   pendingRun = f; viewJobId = null;
+  const isAnd = f.scope === "android";
   const manual = !f.analysis && SUDO.test(f.command);
   const risky = !manual && f.risk !== "bajo";
   $("mTitle").textContent = f.title;
   $("mRisk").innerHTML = riskBadge(f);
   $("mDetail").textContent = f.detail || "";
-  $("mCmd").textContent = commandOf(f);
+  $("mCmd").textContent = isAnd ? andCommandOf(f) : commandOf(f);
   $("mConfirm").innerHTML = manual
     ? `<div class="warn">Requiere <b>sudo</b>: el dashboard no lo ejecuta. Cópialo y córrelo en tu terminal; después márcalo como hecho.</div>`
     : risky
-    ? `<div class="warn">Riesgo ${esc(f.risk)}: revisa el comando. Escribe <b>EJECUTAR</b> para confirmar.</div><input id="mInput" autocomplete="off" placeholder="EJECUTAR">`
-    : f.analysis ? "" : `<div class="warn">Se ejecuta en tu Mac con tu usuario. No se puede deshacer desde acá.</div>`;
+    ? `<div class="warn">Riesgo ${esc(f.risk)}: revisa el comando. Escribe <b>EJECUTAR</b> para confirmar.${isAnd ? " Se guarda un script de rollback automático en ~/.mac-optimizer/android/backup/." : ""}</div><input id="mInput" autocomplete="off" placeholder="EJECUTAR">`
+    : f.analysis ? "" : `<div class="warn">${isAnd ? "Se ejecuta sobre tu Android vía ADB con rollback automático." : "Se ejecuta en tu Mac con tu usuario. No se puede deshacer desde acá."}</div>`;
   $("mLog").hidden = true; $("mLog").textContent = "";
   $("mState").textContent = "";
   $("mCopy").hidden = !!f.analysis;
@@ -1195,7 +1259,8 @@ function openRun(f) {
 
 async function openJob(id) {
   const j = jobs[id]; if (!j) return;
-  const f = report?.findings.find(x => x.id === j.finding);
+  const src = j.scope === "android" ? andReport : report;
+  const f = src?.findings.find(x => x.id === j.finding);
   pendingRun = null; viewJobId = id;
   $("mTitle").textContent = j.title;
   $("mRisk").innerHTML = riskBadge(f);
@@ -1237,6 +1302,12 @@ function renderDock() {
 async function onJobFinished(j) {
   toast(`${JOB_ICON[j.status] === "✔" ? "✔" : JOB_ICON[j.status]} ${j.title}`);
   if (j.finding === "__analysis__") { if (j.status === "ok") await init(); return; }
+  if (j.finding === "__android_analysis__") { if (j.status === "ok") { await initAndroid(); await loadAndroidLive(true); } return; }
+  if (j.scope === "android") {
+    if (j.picked && andReport) andReport = await (await fetch(`/api/android/reports/${andReport.id}`)).json();
+    andState = await (await fetch("/api/android/state")).json();
+    renderAndroidFindings(); loadAndroidLive(true); return;
+  }
   if (j.picked) report = await (await fetch(`/api/reports/${report.id}`)).json();
   state = await (await fetch("/api/state")).json(); renderFindings(); loadLive();
 }
@@ -1253,7 +1324,7 @@ async function pollJobs() {
     renderDock();
     if (viewJobId && $("modalBg").classList.contains("open")) await refreshViewedJob();
     const sig = Object.values(jobs).filter(j => j.status === "running").map(j => j.id).sort().join();
-    if (sig !== runningSig) { runningSig = sig; renderFindings(); }
+    if (sig !== runningSig) { runningSig = sig; renderFindings(); renderAndroidFindings(); }
   } finally {
     const busy = Object.values(jobs).some(j => j.status === "running");
     clearTimeout(jobTimer); jobTimer = setTimeout(pollJobs, busy ? 1200 : 5000);
@@ -1264,16 +1335,18 @@ const closeModal = () => { $("modalBg").classList.remove("open"); viewJobId = nu
 
 $("mRun").addEventListener("click", async () => {
   $("mRun").disabled = true;
-  const r = pendingRun.analysis ? await post("/api/analyze")
+  const isAnd = pendingRun.scope === "android";
+  const r = pendingRun.analysis ? await post(isAnd ? "/api/android/analyze" : "/api/analyze")
+    : isAnd ? await post("/api/android/run", { report: andReport.id, finding: pendingRun.id, items: pendingRun.items ? andPickedOf(pendingRun) : undefined })
     : await post("/api/run", { report: report.id, finding: pendingRun.id, items: pendingRun.items ? pickedOf(pendingRun) : undefined });
   const body = await r.json();
   if (!r.ok) { $("mState").textContent = body.error; $("mState").style.color = "var(--bad)"; $("mRun").disabled = false; return; }
   jobs[body.id] = body; dismissed.delete(body.id);
   $("mConfirm").innerHTML = ""; $("mCopy").hidden = true;
-  viewJobId = body.id; renderDock(); renderFindings(); await refreshViewedJob(); pollJobs();
+  viewJobId = body.id; renderDock(); isAnd ? renderAndroidFindings() : renderFindings(); await refreshViewedJob(); pollJobs();
 });
 $("mCopy").addEventListener("click", () => copy($("mCmd").textContent));
-$("mDone").addEventListener("click", async () => { const id = pendingRun.id; closeModal(); await setStatus(id, "done"); });
+$("mDone").addEventListener("click", async () => { const id = pendingRun.id, isAnd = pendingRun.scope === "android"; closeModal(); await (isAnd ? setAndroidStatus(id, "done") : setStatus(id, "done")); });
 $("mMin").addEventListener("click", closeModal);
 $("mCancel").addEventListener("click", async () => {
   const j = viewJobId && jobs[viewJobId];
@@ -1337,12 +1410,304 @@ $("sSave").addEventListener("click", async () => {
   toast(body.mode === "off" ? "Rutina desactivada" : `Próximo repaso: ${fmtWhen(body.next_run)}`);
 });
 
+// --- Android tab ---
+let andLive = null, andReport = null, andReports = [], andState = { findings: {} }, andShowResolved = false;
+const andPicks = new Map();
+const andStatusOf = f => andState.findings?.[f.id]?.status || "pending";
+function andPickedOf(f) {
+  if (!andPicks.has(f.id)) andPicks.set(f.id, new Set(pickable(f).filter(i => i.checked).map(i => i.key)));
+  const keys = new Set(pickable(f).map(i => i.key));
+  return [...andPicks.get(f.id)].filter(k => keys.has(k));
+}
+const andCommandOf = f => f.items ? [f.command, ...andPickedOf(f)].join(" ") : f.command;
+
+function andPickList(f) {
+  const sel = new Set(andPickedOf(f)), live = f.items.filter(i => !i.done), n = pickable(f).length;
+  const rows = live.map(i => {
+    const off = !!i.locked, id = esc(f.id), key = esc(i.key);
+    return `<label class="pick ${off ? "off" : ""}"><input type="checkbox" data-and-pick="${id}" value="${key}" ${sel.has(i.key) ? "checked" : ""} ${off ? "disabled" : ""}>
+      <div><b>${esc(i.label || i.key)}</b><span>${esc(i.detail || "")}${off ? ` · <em class="why">protegido: ${esc(i.locked)}</em>` : ""}</span></div></label>`;
+  }).join("");
+  const gone = f.items.length - live.length;
+  return `<div class="picks"><div class="ph"><span>${sel.size} de ${n} elegidas${gone ? ` · ${gone} ya aplicadas` : ""}</span>
+    ${n ? `<span><button class="link" data-and-pick-all="${esc(f.id)}">Todas</button><button class="link" data-and-pick-none="${esc(f.id)}">Ninguna</button></span>` : ""}</div>${rows || `<span class="empty" style="padding:0 8px">Nada para elegir.</span>`}</div>`;
+}
+
+function andRowActions(f, st, open) {
+  const id = esc(f.id);
+  if (st !== "pending") return `<button class="sec" data-id="${id}" data-and-set="pending">${st === "done" ? "Hecha" : "Ignorada"} · deshacer</button>`;
+  const ignore = `<button class="link" data-id="${id}" data-and-set="ignored">Ignorar</button>`;
+  if (!f.command) return `${ignore}<button class="sec" data-id="${id}" data-and-set="done">Hecho</button>`;
+  const job = runningFor(f.id, "android");
+  if (job) return `<button class="sec" data-open-job="${job.id}"><span class="spin"></span>Ejecutando</button>`;
+  return `${ignore}<button class="sec" data-expand="a:${id}">${open ? "Cerrar" : "Revisar…"}</button>`;
+}
+
+function andFindingRow(f) {
+  const st = andStatusOf(f), rl = RISK_LVL[f.risk] || "warn";
+  const open = expanded.has(`a:${f.id}`), id = esc(f.id);
+  const connected = !!andLive?.connected;
+  const note = !connected ? "Conecta el Android por ADB para ejecutar este comando."
+    : f.risk === "bajo" ? "Comando reversible vía ADB (guarda rollback automático):"
+    : "Comando reversible vía ADB. Pide escribir EJECUTAR para confirmar.";
+  const btns = st === "pending" && !runningFor(f.id, "android")
+    ? `<button class="primary sec" data-and-run="${id}" ${!connected || (f.items && !andPickedOf(f).length) ? "disabled" : ""}>Ejecutar</button>` : "";
+  const xp = open ? `<div class="xp">${f.detail ? `<div class="xd">${esc(f.detail)}</div>` : ""}
+    ${f.items ? andPickList(f) : ""}
+    ${f.command ? `<div class="xn">${note}</div><div class="cmd"><code>${esc(andCommandOf(f))}</code><span class="acts">${btns}</span></div>` : ""}</div>` : "";
+  return `<div class="tr ${st === "pending" ? "" : "resolved"} ${open ? "open" : ""}"><div class="trow">
+    <span class="ar">${AREAS[f.area] || esc(f.area)}</span>
+    <div class="ti" data-expand="a:${id}" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(f.title)}</b><span title="${esc(f.detail)}">${esc(f.detail)}</span></div>
+    <span class="imp" title="${esc(f.impact)}">${esc(f.impact)}</span>
+    <span class="rk"><i style="background:var(--${rl})"></i>${esc(f.risk)}</span>
+    <div class="acts">${andRowActions(f, st, open)}</div></div>${xp}</div>`;
+}
+
+function renderAndroidBand() {
+  if (tab !== "android") return;
+  const s = andLive?.last_summary, bs = s?.batterystats, b = andLive?.battery || s?.battery;
+  const m = andLive?.memory || s?.memory, c = andLive?.cpu || s?.cpu, st = andLive?.storage || s?.storage;
+  const d = andLive?.device || s?.device || andReport?.device;
+  const emptySvg = `<svg viewBox="0 0 200 64" preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  const connected = !!andLive?.connected;
+  const rate = bs?.screen_off_rate_pct_h;
+  const doze = bs?.deep_doze_pct;
+  const bsoh = b?.health_bsoh;
+  const ramPct = m?.total_gb ? m.used_gb / m.total_gb * 100 : null;
+  const apTemp = c?.temps?.AP ?? c?.temps?.SKIN ?? b?.temp_c;
+  const [diskV, diskU] = splitGB(st?.free_gb);
+  const battState = b?.status === "charging" ? "cargando" : b?.status === "full" ? "llena" : "en batería";
+
+  $("band").innerHTML = [
+    cell({ label: "Batería", lvl: bsoh != null ? (bsoh < 80 ? "bad" : bsoh < 88 ? "warn" : "ok") : null,
+      val: b?.level ?? "—", unit: b?.level != null ? "%" : "",
+      sub: [bsoh != null && `salud ${bsoh}%`, b?.cycles != null && `${b.cycles} ciclos`, b?.temp_c != null && `${b.temp_c}°C`, b && battState].filter(Boolean).join(" · ") || "sin datos",
+      chart: emptySvg }),
+    cell({ label: "Reposo / Doze", lvl: rate == null ? null : level(rate, 1.2, 2.0),
+      val: rate != null ? rate.toFixed(1) : "—", unit: rate != null ? "%/h" : "",
+      sub: bs ? `Deep Doze ${doze ?? "—"}% · ${bs.discharge_screen_off_pct ?? "—"}% pantalla apagada` : "corre un repaso para medir",
+      chart: emptySvg }),
+    cell({ label: "Memoria", lvl: ramPct == null ? null : level(ramPct, 80, 92),
+      val: m?.used_gb != null ? m.used_gb.toFixed(1) : "—", unit: m?.total_gb ? `/ ${m.total_gb.toFixed(1)} GB` : "",
+      sub: m?.zram_swap_gb != null ? `ZRAM ${m.zram_swap_gb} GB swap (${m.zram_phys_gb} GB físicos)` : "sin datos",
+      chart: emptySvg }),
+    cell({ label: "CPU y Térmica", lvl: c?.thermal_status ? level(c.thermal_status, 1, 3) : (apTemp != null ? level(apTemp, 40, 45) : null),
+      val: apTemp != null ? apTemp.toFixed(1) : "—", unit: apTemp != null ? "°C" : "",
+      sub: c ? `load ${c.load1 ?? "—"} · throttling ${c.thermal_status ?? 0}` : "sin datos",
+      chart: emptySvg }),
+    cell({ label: "Almacenamiento", lvl: st?.use_pct == null ? null : level(st.use_pct, 80, 92),
+      val: diskV, unit: st?.free_gb != null ? `${diskU} libres` : "",
+      sub: st?.total_gb ? `${st.use_pct ?? "—"}% usado de ${fmtGB(st.total_gb)}${st.app_cache_gb ? ` · ${fmtGB(st.app_cache_gb)} caché` : ""}` : "sin datos",
+      chart: emptySvg }),
+    cell({ label: "Dispositivo", lvl: connected ? "ok" : "warn",
+      val: connected ? (d?.transport || "USB").toUpperCase() : "OFF", unit: connected ? "conectado" : "ADB",
+      sub: d?.model ? [d.model, d.android && `Android ${d.android}`, d.oneui_display && `One UI ${d.oneui_display}`].filter(Boolean).join(" · ") : (andLive?.reason || "Conecta tu celular"),
+      chart: emptySvg }),
+  ].join("");
+}
+
+function renderAndroidFindings() {
+  const all = andReport?.findings || [];
+  const fs = all.filter(f => !isProtected(f));
+  const pending = fs.filter(f => andStatusOf(f) === "pending");
+  const resolved = fs.filter(f => andStatusOf(f) !== "pending");
+  const done = resolved.filter(f => andStatusOf(f) === "done").length, ignored = resolved.length - done;
+  const prot = all.filter(f => isProtected(f) && andStatusOf(f) !== "ignored").map(f => f.title);
+
+  $("andCount").textContent = andReport ? pending.length : (andLive?.connected ? "●" : "");
+  $("andActTitle").textContent = andReport ? `${pending.length} ${pending.length === 1 ? "acción pendiente" : "acciones pendientes"}` : "Acciones Android";
+  $("andActBreakdown").textContent = breakdown(pending);
+  const head = `<div class="trow head"><span>Área</span><span>Hallazgo</span><span style="text-align:right">Impacto</span><span>Riesgo</span><span></span></div>`;
+  const empty = pending.length ? "" : `<div class="tempty empty">${andReport ? "Nada pendiente en este repaso." : "Sin repasos de Android todavía."}</div>`;
+  const foot = [resolved.length && `<button class="link" id="andToggleResolved">${done} ${done === 1 ? "hecha" : "hechas"} · ${ignored} ${ignored === 1 ? "ignorada" : "ignoradas"}${andShowResolved ? " ▴" : " ▾"}</button>`,
+    ...prot.map(esc)].filter(Boolean).join(" · ");
+  $("andFindings").innerHTML = head + pending.map(andFindingRow).join("") + empty +
+    (andShowResolved ? resolved.map(andFindingRow).join("") : "") + (foot ? `<div class="tfoot">${foot}</div>` : "");
+  $("andAnalyze").disabled = !andLive?.connected || !!runningFor("__android_analysis__", "android");
+  $("andResetBatt").disabled = !andLive?.connected;
+}
+
+function shortWlTag(tag) {
+  if (!tag) return "";
+  const m = tag.match(/^\*(job|sync)\*[^/]*\/(?:[^/]*\/)*([^/:@]+)/);
+  if (m) return `${m[1]} · ${m[2].split(".").at(-1)}`;
+  return tag.replace(/^.*[:/]/, "").slice(0, 26);
+}
+
+function renderAndroidRight() {
+  const s = andLive?.last_summary, bs = s?.batterystats;
+  // Battery & wakelocks
+  if (bs) {
+    const sinceClock = bs.start_clock ? bs.start_clock.split("-").slice(3, 5).join(":") : null;
+    $("andBattSub").textContent = [sinceClock && `desde ${sinceClock}`, `${bs.discharge_pct ?? "—"}% (${bs.drain_mah ?? "—"} mAh)`].filter(Boolean).join(" · ");
+    const apps = (bs.top_apps || []).slice(0, 6);
+    const maxMah = Math.max(1, ...apps.map(a => a.mah));
+    const appRows = apps.map(a => `<div class="proc batt"><span class="bg" style="width:${a.mah / maxMah * 100}%"></span>
+      <span class="nm" title="${esc(a.name)}">${esc(a.name)}</span>
+      <span class="num">${a.mah.toFixed(0)} mAh</span><span class="num cpu ${a.screen_off_mah >= 40 ? "hot" : ""}" title="Consumo con pantalla apagada">${a.screen_off_mah.toFixed(0)} off</span></div>`).join("");
+    const wls = (bs.top_partial_wakelocks || []).slice(0, 4).map(w => {
+      const pkg = w.app.split(",")[0].trim();
+      const shortTag = shortWlTag(w.tag);
+      return `<div class="kvrow" title="${esc(w.app)} :: ${esc(w.tag)}"><span>${esc(pkg)}${shortTag ? `<small>${esc(shortTag)}</small>` : ""}</span><span class="num lv-${w.sec > 600 ? "bad" : w.sec > 180 ? "warn" : "ok"}">${esc(w.dur)} (${w.count}×)</span></div>`;
+    }).join("");
+    $("andBattRows").innerHTML = `<div class="kvrow"><span>Pantalla apagada / Deep Doze</span><span class="num lv-${bs.screen_off_rate_pct_h >= 2 ? "bad" : bs.screen_off_rate_pct_h >= 1.2 ? "warn" : "ok"}">${bs.screen_off_mah ?? "—"} mAh · ${bs.deep_doze_pct ?? "—"}% Doze</span></div>`
+      + appRows + (wls ? `<div style="font-size:11px;color:var(--muted);margin-top:8px">Top wakelocks parciales</div>${wls}` : "");
+  } else {
+    $("andBattSub").textContent = "";
+    $("andBattRows").innerHTML = `<div class="empty">Corre un repaso para ver consumo por app y wakelocks.</div>`;
+  }
+
+  // Live processes
+  const mem = andLive?.memory || s?.memory, cpu = andLive?.cpu || s?.cpu;
+  if (mem?.top_processes?.length) {
+    const procs = mem.top_processes.slice(0, 6), maxMb = Math.max(1, ...procs.map(p => p.mb));
+    const cpuMap = new Map((cpu?.top_processes || []).map(p => [p.name, p.cpu_pct]));
+    $("andProcSub").textContent = andLive?.connected ? "en vivo · RAM y CPU" : "último snapshot";
+    $("andProcs").innerHTML = procs.map(p => {
+      const cp = cpuMap.get(p.name);
+      return `<div class="proc"><span class="bg" style="width:${p.mb / maxMb * 100}%"></span>
+        <span class="nm" title="${esc(p.name)}">${esc(p.name)}</span>
+        <span class="num">${p.mb.toFixed(0)} MB</span><span class="num cpu ${cp >= 20 ? "hot" : ""}">${cp != null ? `${cp.toFixed(0)}%` : ""}</span></div>`;
+    }).join("");
+  } else {
+    $("andProcSub").textContent = "";
+    $("andProcs").innerHTML = `<div class="empty">Conecta el dispositivo para ver procesos.</div>`;
+  }
+
+  // Storage
+  const st = andLive?.storage || s?.storage;
+  const items = andReport?.storage_breakdown?.length ? andReport.storage_breakdown
+    : st?.app_gb != null ? [
+      { label: "Apps", gb: st.app_gb, kind: "app" },
+      { label: "Datos de apps", gb: st.app_data_gb, kind: "user" },
+      { label: "Caché", gb: st.app_cache_gb, kind: "cache" },
+      { label: "Multimedia", gb: (st.photos_gb || 0) + (st.videos_gb || 0) + (st.audio_gb || 0), kind: "dev" },
+      { label: "Sistema", gb: st.system_gb, kind: "system" },
+    ].filter(x => x.gb > 0.05) : [];
+  if (items.length) {
+    const used = st?.used_gb || items.reduce((a, x) => a + x.gb, 0);
+    $("andDiskSub").textContent = st?.total_gb ? `${fmtGB(st.used_gb)} de ${fmtGB(st.total_gb)} usados` : "desglose";
+    const color = x => KIND_COLORS[x.kind] || "var(--c6)";
+    $("andDiskStack").innerHTML = items.map(x => `<span title="${esc(x.label)} · ${fmtGB(x.gb)}" style="width:${Math.min(100, x.gb / used * 100)}%;background:${color(x)}"></span>`).join("");
+    $("andDiskLegend").innerHTML = items.map(x => `<div><i style="background:${color(x)}"></i><em>${esc(x.label)}</em><span class="num">${fmtGB(x.gb)}</span></div>`).join("");
+  } else {
+    $("andDiskSub").textContent = ""; $("andDiskStack").innerHTML = "";
+    $("andDiskLegend").innerHTML = `<span class="empty">Sin desglose de almacenamiento todavía.</span>`;
+  }
+
+  // Settings & rollbacks
+  const cfg = s?.settings, bks = andLive?.backups || [];
+  const cfgRows = [];
+  if (cfg) {
+    const flag = (k, label, badVal = "1") => cfg[k] != null && cfgRows.push(`<div class="kvrow"><span>${label}</span><span class="num lv-${cfg[k] === badVal ? "warn" : "ok"}">${cfg[k] === "1" ? "Activado" : cfg[k] === "0" ? "Desactivado" : esc(cfg[k])}</span></div>`);
+    flag("wifi_scan_always_enabled", "Escaneo Wi-Fi constante", "1");
+    flag("ble_scan_always_enabled", "Escaneo BLE constante", "1");
+    flag("nearby_scanning_enabled", "Nearby Device Scanning", "1");
+    flag("mcf_continuity", "Continuidad / Multi-Device", "1");
+    if (cfg.protect_battery != null) cfgRows.push(`<div class="kvrow"><span>Protección de batería</span><span class="num lv-${cfg.protect_battery === "0" ? "warn" : "ok"}">${cfg.protect_battery === "0" ? "Desactivada" : `Activa (${esc(cfg.protect_battery)})`}</span></div>`);
+    if (cfg.ram_expand_size != null) cfgRows.push(`<div class="kvrow"><span>RAM Plus</span><span class="num">${(Number(cfg.ram_expand_size) / 1024).toFixed(0)} GB</span></div>`);
+  }
+  const bkHtml = bks.length ? `<div style="font-size:11px;color:var(--muted);margin-top:8px">Últimos rollbacks (<code>~/.mac-optimizer/android/backup/</code>)</div>`
+    + bks.slice(0, 4).map(b => `<div class="kvrow"><span title="${esc(b.path)}">${esc(b.name)}</span><button class="link" data-copy="bash ${esc(b.path)}">Copiar</button></div>`).join("") : "";
+  $("andCfgSub").textContent = bks.length ? `${bks.length} rollbacks` : "";
+  $("andCfgRows").innerHTML = (cfgRows.join("") || `<div class="empty">Corre un repaso para ver ajustes del sistema.</div>`) + bkHtml;
+}
+
+function renderAndroidHistory() {
+  const pts = andReports.slice().reverse().filter(r => r.metrics);
+  if (pts.length < 2) { $("andHistSub").textContent = ""; $("andHistory").innerHTML = `<div class="empty">Se necesitan al menos 2 repasos de Android. Hay ${pts.length}.</div>`; return; }
+  $("andHistSub").textContent = `${pts.length} repasos · ${fmtDay(pts[0].date)} → ${fmtDay(pts.at(-1).date)}`;
+  const series = [
+    ["screen_off_rate_pct_h", "Drenaje reposo", "var(--bad)", v => `${v.toFixed(1)}%/h`],
+    ["deep_doze_pct", "Deep Doze", "var(--ok)", v => `${v.toFixed(0)}%`],
+    ["storage_free_gb", "Disco libre", "var(--c1)", v => fmtGB(v)],
+  ];
+  $("andHistory").innerHTML = series.map(([k, l, c, fmt]) => {
+    const vals = pts.map(p => p.metrics[k] || 0);
+    return `<div class="hrow" title="${esc(pts.map(p => `${fmtDay(p.date)}: ${fmt(p.metrics[k] || 0)}`).join("\n"))}"><span>${l}</span>${spark(vals, c)}<span class="num">${fmt(vals.at(-1))}</span></div>`;
+  }).join("");
+}
+
+function renderAndroidReport() {
+  if (andReport) {
+    const h = andReport.health || "warn";
+    $("andSummary").innerHTML = `<span class="badge b-${h}">${{ ok: "Sano", warn: "Mejorable", bad: "Crítico" }[h]}</span><p>${esc(andReport.summary)}</p>`;
+  } else if (andLive && !andLive.connected) {
+    $("andSummary").innerHTML = `<span class="badge b-warn">Desconectado</span><p>${esc(andLive.reason)}</p>`;
+  } else if (andLive?.connected) {
+    const d = andLive.device || {};
+    $("andSummary").innerHTML = `<span class="badge b-ok">Conectado</span><p>${esc(d.model || "Android")} (Android ${esc(d.android || "?")}${d.oneui_display ? ` · One UI ${esc(d.oneui_display)}` : ""}) listo. Toca <b>Nuevo repaso</b> para diagnosticar batería, RAM, CPU y almacenamiento.</p>`;
+  }
+  const ch = andReport?.changes || [];
+  $("andChanges").innerHTML = ch.length ? `<details class="changes"><summary>Cambios vs repaso anterior (${ch.length})</summary><ul>${ch.map(c => `<li>${esc(c)}</li>`).join("")}</ul></details>` : "";
+  renderAndroidFindings(); renderAndroidRight(); renderAndroidBand();
+}
+
+function renderAndroid() {
+  renderAndroidBand(); renderAndroidReport(); renderAndroidHistory();
+}
+
+async function selectAndroidReport(id) {
+  andReport = id ? await (await fetch(`/api/android/reports/${id}`)).json() : null;
+  renderAndroidReport();
+}
+
+async function initAndroid() {
+  [andReports, andState] = await Promise.all([
+    fetch("/api/android/reports").then(r => r.json()),
+    fetch("/api/android/state").then(r => r.json()),
+  ]);
+  $("andReportSel").innerHTML = andReports.length ? andReports.map(r => `<option value="${r.id}">${fmtShort(r.date || r.id)}</option>`).join("") : `<option>sin repasos</option>`;
+  renderAndroidHistory();
+  if (andReports.length) await selectAndroidReport(andReports[0].id); else renderAndroidReport();
+}
+
+async function loadAndroidLive(force = false) {
+  try {
+    andLive = await (await fetch(`/api/android/live${force ? "?force=1" : ""}`)).json();
+    renderAndroid();
+  } catch {}
+  renderLiveTs();
+}
+
+async function setAndroidStatus(id, status) {
+  andState = await (await post(`/api/android/findings/${encodeURIComponent(id)}`, { status })).json();
+  renderAndroidFindings();
+  toast({ done: "Marcado como hecho", ignored: "Claude no lo volverá a sugerir", pending: "Vuelve a pendientes" }[status]);
+}
+
+async function runAndroidFinding(f) {
+  if (!f) return;
+  const wf = { ...f, scope: "android" };
+  if (f.risk !== "bajo") return openRun(wf);
+  const r = await post("/api/android/run", { report: andReport.id, finding: f.id, items: f.items ? andPickedOf(f) : undefined });
+  const body = await r.json();
+  if (!r.ok) return toast(body.error);
+  jobs[body.id] = body; dismissed.delete(body.id);
+  renderDock(); renderAndroidFindings(); pollJobs();
+}
+
+$("andReportSel").addEventListener("change", e => selectAndroidReport(e.target.value));
+$("andAnalyze").addEventListener("click", () => openRun({
+  analysis: true, scope: "android", title: "Nuevo repaso Android", risk: "bajo",
+  command: "bin/android_analyze.sh  →  android_collect.py + claude -p (solo lectura)",
+  detail: "Recolecta batería, wakelocks, Doze, RAM/ZRAM, CPU/térmica, almacenamiento y ajustes vía ADB (~15 s) y Claude genera el reporte en modo headless. No modifica nada en el celular.",
+}));
+$("andResetBatt").addEventListener("click", async () => {
+  if (!confirm("¿Reiniciar las estadísticas de batería (dumpsys batterystats --reset)?\n\nÚtil antes de desconectar el celular para medir 8–24 h limpias después de aplicar optimizaciones.")) return;
+  const r = await post("/api/android/battery/reset");
+  const body = await r.json();
+  if (!r.ok) return toast(body.error);
+  toast("✔ Estadísticas de batería reiniciadas");
+});
+
 $("reportSel").addEventListener("change", e => selectReport(e.target.value));
 $("analyze").addEventListener("click", () => openRun({ analysis: true, title: "Nuevo repaso", risk: "bajo", command: "bin/analyze.sh  →  collect.sh + claude -p (solo lectura)",
   detail: "Recolecta procesos, memoria, disco, batería y Docker (~3–4 min) y Claude escribe un reporte nuevo en modo headless. No ejecuta ninguna acción de limpieza." }));
 
 renderWin(); renderTab();
-init().then(pollJobs); loadLive(); loadSchedule(); loadSpeed(); loadScan(); loadSecurity(); loadMalware(); loadConns(); setInterval(loadLive, 15000);
+init().then(pollJobs); initAndroid(); loadLive(); loadAndroidLive(); loadSchedule(); loadSpeed(); loadScan(); loadSecurity(); loadMalware(); loadConns();
+setInterval(() => { loadLive(); if (tab === "android") loadAndroidLive(); }, 15000);
 </script>
 </body>
 </html>

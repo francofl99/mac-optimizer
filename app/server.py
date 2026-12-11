@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import android
 import schedule
 
 BASE = Path(os.environ.get("MAC_OPTIMIZER_HOME", Path.home() / ".mac-optimizer"))
@@ -1495,20 +1496,25 @@ def run_job(job):
     status = ("cancelled" if job.get("cancelled") else "needs_input" if prompted
               else "ok" if proc.returncode == 0 else "error")
     job.update(code=proc.returncode, duration=round(time.time() - start, 1), status=status)
+    is_and = job.get("scope") == "android"
     if "picked" in job:
         removed = set(re.findall(r"^✔ (\S+?):", job["output"], re.M)) & set(job["picked"])
-        items_done(job["finding"], removed)
+        (android.items_done if is_and else items_done)(job["finding"], removed)
         if set(job["pickable"]) <= removed:
-            set_status(job["finding"], "done", f"ejecutado desde el dashboard ({job['duration']}s)")
+            (android.set_status if is_and else set_status)(job["finding"], "done", f"ejecutado desde el dashboard ({job['duration']}s)")
     elif job["status"] == "ok" and job["report"]:
-        set_status(job["finding"], "done", f"ejecutado desde el dashboard ({job['duration']}s)")
-    with EXEC_LOG.open("a") as f:
+        (android.set_status if is_and else set_status)(job["finding"], "done", f"ejecutado desde el dashboard ({job['duration']}s)")
+    log_file = android.EXEC_LOG if is_and else EXEC_LOG
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a") as f:
         f.write(json.dumps({k: job[k] for k in ("id", "report", "finding", "command", "status", "code", "duration", "started")},
                            ensure_ascii=False) + "\n")
 
 
-def start_job(report_id, finding_id, picked=None):
-    path = REPORTS / f"{report_id}.json"
+def start_job(report_id, finding_id, picked=None, scope="mac"):
+    reports_dir = android.REPORTS if scope == "android" else REPORTS
+    items_fn = android.finding_items if scope == "android" else finding_items
+    path = reports_dir / f"{report_id}.json"
     if not re.fullmatch(r"[\w-]+", report_id or "") or not path.exists():
         return 404, {"error": "reporte no encontrado"}
     # The command always comes from the report on disk, never from the request body.
@@ -1518,23 +1524,23 @@ def start_job(report_id, finding_id, picked=None):
     ok, why = runnable(finding)
     if not ok:
         return 400, {"error": why}
-    items = finding_items(finding)
+    items = items_fn(finding)
     if items is None:
-        return launch(report_id, finding_id, finding.get("title"), finding["command"])
+        return launch(report_id, finding_id, finding.get("title"), finding["command"], scope=scope)
     pickable = [i["key"] for i in items if not i.get("locked") and not i["done"]]
     keys = [k for k in pickable if k in set(picked or [])]
     if not keys:
         return 400, {"error": "Elige al menos un elemento"}
     command = finding["command"] + "".join(f" {shlex.quote(k)}" for k in keys)
-    return launch(report_id, finding_id, finding.get("title"), command, keys, pickable)
+    return launch(report_id, finding_id, finding.get("title"), command, keys, pickable, scope=scope)
 
 
-def launch(report_id, finding_id, title, command, picked=None, pickable=None):
+def launch(report_id, finding_id, title, command, picked=None, pickable=None, scope="mac"):
     with JOBS_LOCK:
-        if any(j["status"] == "running" and j["finding"] == finding_id for j in JOBS.values()):
+        if any(j["status"] == "running" and j["finding"] == finding_id and j.get("scope", "mac") == scope for j in JOBS.values()):
             return 409, {"error": "Esta acción ya se está ejecutando"}
         job = {"id": secrets.token_hex(6), "report": report_id, "finding": finding_id, "title": title,
-               "command": command, "status": "running", "output": "", "code": None,
+               "command": command, "status": "running", "output": "", "code": None, "scope": scope,
                "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
         if picked is not None:
             job.update(picked=picked, pickable=pickable)
@@ -1590,6 +1596,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, list_reports())
         if path == "/api/state":
             return self.send(200, load_state())
+        if path == "/api/android/live":
+            return self.send(200, android.live(force=("force" in parse_qs(url.query))))
+        if path == "/api/android/reports":
+            return self.send(200, android.list_reports())
+        if path == "/api/android/state":
+            return self.send(200, android.load_state())
+        m = re.fullmatch(r"/api/android/reports/([\w-]+)", path)
+        if m:
+            rep = android.get_report(m.group(1))
+            return self.send(200, rep) if rep else self.send(404, {"error": "not found"})
         if path == "/api/schedule":
             return self.send(200, schedule.show())
         if path == "/api/jobs":
@@ -1635,6 +1651,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(*set_launch(body.get("path"), bool(body.get("enabled"))))
         if self.path == "/api/analyze":
             return self.send(*launch(None, "__analysis__", "Nuevo repaso (Claude headless)", f'bash "{REPO}/bin/analyze.sh"'))
+        m = re.fullmatch(r"/api/android/findings/([\w.-]+)", self.path)
+        if m:
+            return self.send(200, android.set_status(m.group(1), body.get("status", "pending"), body.get("note", "")))
+        if self.path == "/api/android/run":
+            return self.send(*start_job(body.get("report"), body.get("finding"), body.get("items"), scope="android"))
+        if self.path == "/api/android/analyze":
+            return self.send(*launch(None, "__android_analysis__", "Nuevo repaso Android (Claude headless)",
+                                     f'bash "{REPO}/bin/android_analyze.sh"', scope="android"))
+        if self.path == "/api/android/battery/reset":
+            return self.send(*android.reset_batterystats())
         m = re.fullmatch(r"/api/jobs/(\w+)/cancel", self.path)
         if m and m.group(1) in JOBS and JOBS[m.group(1)]["status"] == "running":
             job = JOBS[m.group(1)]
