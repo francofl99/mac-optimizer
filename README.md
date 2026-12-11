@@ -26,8 +26,9 @@ state.json / exec.log ◄──────────────────�
 | `bin/git_cleanup.py` | Applies those lists from the dashboard. It skips branches that changed since the scan and saves a script to restore the deleted ones | No |
 | `bin/cargo_targets.py` | Finds Rust/Cargo `target/` dirs and, from the dashboard, deletes only their compile cache. Built apps and bundles (Tauri `.app`) stay | No |
 | `bin/benv_instances.py` | Lists benv instances (size, running containers, days idle) and removes the ones you pick in the dashboard with `benv rm`. Never touches instances with uncommitted changes or unpushed commits | No |
-| `bin/analyze.sh` | `collect.sh` + headless `claude -p`. Claude can only read files and write to `reports/` | Yes |
-| `app/server.py` + `app/dashboard.html` | Dashboard on `localhost:8765`: live metrics, findings, Run button, concurrent jobs, history, security checks | No |
+| `bin/android_collect.py` + `bin/android_actions.py` | Read-only Android telemetry over ADB (battery health, `batterystats`, wakelocks, Deep Doze, RAM/ZRAM, CPU/thermal, storage caches, bloatware) and reversible actions with automatic rollback scripts and critical-package protection | No |
+| `bin/analyze.sh` / `bin/android_analyze.sh` | Deterministic collection + headless `claude -p`. Claude can only read files and write reports | Yes |
+| `app/server.py` + `app/android.py` + `app/dashboard.html` | Dashboard on `localhost:8765`: Mac performance, security checks, and an Android (ADB) tab with live metrics, findings, Run button, concurrent jobs and history | No |
 
 Data collection and command execution are deterministic. Claude only writes the analysis, and in headless mode it cannot run commands.
 
@@ -37,6 +38,7 @@ Data collection and command execution are deterministic. Claude only writes the 
 - The system Python 3 (no dependencies).
 - [Claude Code](https://claude.com/claude-code) installed and logged in, for the analysis.
 - Optional: [YARA](https://virustotal.github.io/yara/) (`brew install yara`) for the malware scan.
+- Optional: `adb` (`brew install --cask android-platform-tools` or Android SDK Platform-Tools) for the Android tab.
 - Optional: Docker. [OrbStack](https://orbstack.dev) gives the best results. With Docker Desktop, volume inspection needs a local `alpine` or `busybox` image; without one, unreadable volumes are classified as protected.
 
 The dashboard UI is in Spanish.

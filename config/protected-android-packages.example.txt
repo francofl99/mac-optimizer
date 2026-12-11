@@ -1,0 +1,10 @@
+# Paquetes de Android protegidos (uno por línea, soporta globs como com.whatsapp*).
+# android_actions.py nunca los deshabilitará ni restringirá en segundo plano.
+# Los paquetes críticos del sistema (SystemUI, Settings, Phone, GMS, Knox, launcher)
+# ya están protegidos internamente y no hace falta agregarlos acá.
+
+# Ejemplos (descomenta o agrega los tuyos):
+# com.whatsapp
+# com.whatsapp.w4b
+# com.google.android.apps.authenticator2
+# com.mercadopago.wallet

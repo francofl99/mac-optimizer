@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
 done
 case "$SCHEDULE" in keep|off|daily|weekly) ;; *) echo "--schedule debe ser off, daily o weekly"; exit 1 ;; esac
 
-mkdir -p "$DATA"/{runs,reports,docker,git,cargo,benv,logs,backup} "$AGENTS"
+mkdir -p "$DATA"/{runs,reports,docker,git,cargo,benv,logs,backup} "$DATA"/android/{runs,reports,latest,backup} "$AGENTS"
 # Snapshots list processes, paths and project names: keep them private to the user.
 chmod 700 "$DATA"
 ln -sfn "$REPO" "$DATA/repo"
@@ -26,6 +26,7 @@ ln -sfn "$REPO" "$DATA/repo"
 for f in protected-volumes branch-volumes protected-branches; do
   [ -f "$DATA/$f.txt" ] || cp "$REPO/config/$f.example.txt" "$DATA/$f.txt"
 done
+[ -f "$DATA/android/protected-packages.txt" ] || cp "$REPO/config/protected-android-packages.example.txt" "$DATA/android/protected-packages.txt"
 
 SKILL="$HOME/.claude/skills/repaso-sistema"
 mkdir -p "$(dirname "$SKILL")"

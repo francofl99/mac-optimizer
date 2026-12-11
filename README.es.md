@@ -26,8 +26,9 @@ state.json / exec.log ◄──────────────────�
 | `bin/git_cleanup.py` | Aplica esas listas desde el dashboard. Omite las branches que cambiaron desde el escaneo y guarda un script para restaurar las borradas | No |
 | `bin/cargo_targets.py` | Encuentra las carpetas `target/` de Rust/Cargo y, desde el dashboard, borra solo su caché de compilación. Las apps y bundles ya compilados (el `.app` de Tauri) se mantienen | No |
 | `bin/benv_instances.py` | Lista las instancias de benv (tamaño, contenedores corriendo, días sin uso) y borra con `benv rm` las que elijas en el dashboard. Nunca toca instancias con cambios sin commitear o commits sin pushear | No |
-| `bin/analyze.sh` | `collect.sh` + `claude -p` en modo headless. Claude solo puede leer archivos y escribir en `reports/` | Sí |
-| `app/server.py` + `app/dashboard.html` | Dashboard en `localhost:8765`: métricas en vivo, hallazgos, botón Ejecutar, acciones en paralelo, historial, chequeos de seguridad | No |
+| `bin/android_collect.py` + `bin/android_actions.py` | Telemetría de solo lectura de Android vía ADB (salud de batería, `batterystats`, wakelocks, Deep Doze, RAM/ZRAM, CPU/térmica, cachés, bloatware) y acciones reversibles con scripts de rollback automático y protección de paquetes críticos | No |
+| `bin/analyze.sh` / `bin/android_analyze.sh` | Recolección determinista + `claude -p` en modo headless. Claude solo puede leer archivos y escribir reportes | Sí |
+| `app/server.py` + `app/android.py` + `app/dashboard.html` | Dashboard en `localhost:8765`: rendimiento del Mac, chequeos de seguridad y pestaña Android (ADB) con métricas en vivo, hallazgos, botón Ejecutar, acciones en paralelo e historial | No |
 
 La recolección y la ejecución son deterministas. Claude solo escribe el análisis, y en modo headless no puede ejecutar comandos.
 
@@ -37,6 +38,7 @@ La recolección y la ejecución son deterministas. Claude solo escribe el análi
 - El Python 3 del sistema (sin dependencias).
 - [Claude Code](https://claude.com/claude-code) instalado y logueado, para el análisis.
 - Opcional: [YARA](https://virustotal.github.io/yara/) (`brew install yara`) para el escaneo de malware.
+- Opcional: `adb` (`brew install --cask android-platform-tools` o Android SDK Platform-Tools) para la pestaña Android.
 - Opcional: Docker. Con [OrbStack](https://orbstack.dev) funciona mejor. Con Docker Desktop, la inspección de volúmenes necesita una imagen local `alpine` o `busybox`; sin ella, los volúmenes que no se pueden leer quedan como protegidos.
 
 ## Instalación
