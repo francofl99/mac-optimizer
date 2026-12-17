@@ -675,7 +675,7 @@ async function setTrusted(trusted) {
 
 let security = null, malware = null, conns = null, secTimer = null, malwareTimer = null;
 let secActs = new Map(), showReviewed = false, connTimer = null;
-const ackFp = a => `${a.lvl}|${a.sub}`;
+const ackFp = a => `${a.lvl}|${a.fp ?? a.sub}`;
 const isAcked = a => state.security_ack?.[a.key]?.fp === ackFp(a);
 const SEC_RANK = { ok: 0, info: 1, warn: 2, bad: 3 };
 const flagged = l => l === "warn" || l === "bad";
@@ -720,10 +720,11 @@ function buildSecActions() {
       continue;
     }
     acts.push({ key: c.id, lvl: c.level, areaId: NET_CHECKS.has(c.id) ? "red" : "sis", area: CHECK_AREA[c.id] || "Sistema",
-      title: c.label, sub: firstUpper(c.value), detail: c.fix, ...fixAction(c.fix, SETTINGS_PANE[c.id]) });
+      title: c.label, sub: firstUpper(c.value), fp: `${firstUpper(c.value)}|${c.fix || ""}`, detail: c.fix, ...fixAction(c.fix, SETTINGS_PANE[c.id]) });
   }
   for (const c of (r.dev ?? []).filter(c => flagged(c.level)))
-    acts.push({ key: c.id, lvl: c.level, areaId: "dev", area: "Desarrollo", title: c.label, sub: firstUpper(c.value), detail: c.fix, ...fixAction(c.fix) });
+    acts.push({ key: c.id, lvl: c.level, areaId: "dev", area: "Desarrollo", title: c.label, sub: firstUpper(c.value),
+      fp: `${firstUpper(c.value)}|${c.fix || ""}`, detail: c.fix, ...fixAction(c.fix) });
   for (const o of fw.options.filter(o => flagged(o.level)))
     acts.push({ key: `fw:${o.id}`, lvl: o.level, areaId: "red", area: "Firewall", title: `${o.recommended ? "Activa" : "Desactiva"} «${o.label}»`,
       sub: o.why, detail: o.fix, ...fixAction(o.fix) });
@@ -1145,6 +1146,7 @@ function renderReport() {
 }
 
 async function selectReport(id) {
+  picks.clear();
   report = id ? await (await fetch(`/api/reports/${id}`)).json() : null;
   renderReport();
 }
@@ -1152,7 +1154,7 @@ async function selectReport(id) {
 async function init() {
   [reports, state] = await Promise.all([fetch("/api/reports").then(r => r.json()), fetch("/api/state").then(r => r.json())]);
   $("reportSel").innerHTML = reports.length ? reports.map(r => `<option value="${r.id}">${fmtShort(r.date || r.id)}</option>`).join("") : `<option>sin repasos</option>`;
-  renderHistory();
+  renderHistory(); renderSecurity();
   if (reports.length) await selectReport(reports[0].id); else renderReport();
 }
 
@@ -1659,6 +1661,7 @@ function renderAndroid() {
 }
 
 async function selectAndroidReport(id) {
+  andPicks.clear();
   andReport = id ? await (await fetch(`/api/android/reports/${id}`)).json() : null;
   renderAndroidReport();
 }
