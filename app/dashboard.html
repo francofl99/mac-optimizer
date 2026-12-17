@@ -998,7 +998,18 @@ function renderWin() {
   document.querySelectorAll("#win button").forEach(b => b.classList.toggle("on", b.dataset.win === win));
 }
 
-const statusOf = f => state.findings?.[f.id]?.status || "pending";
+// "done" only applies if completed after the viewed report was generated;
+// "ignored" persists across sweeps so dismissed findings stay hidden.
+function findingStatus(st, rep, f) {
+  const entry = st?.findings?.[f.id];
+  if (!entry) return "pending";
+  if (entry.status === "done" && rep?.date && entry.updated) {
+    const doneAt = Date.parse(entry.updated), repAt = Date.parse(rep.date);
+    if (Number.isFinite(doneAt) && Number.isFinite(repAt) && doneAt < repAt) return "pending";
+  }
+  return entry.status || "pending";
+}
+const statusOf = f => findingStatus(state, report, f);
 const isProtected = f => !f.command && /^protegid/i.test(f.title || "");
 
 function breakdown(fs) {
@@ -1413,7 +1424,7 @@ $("sSave").addEventListener("click", async () => {
 // --- Android tab ---
 let andLive = null, andReport = null, andReports = [], andState = { findings: {} }, andShowResolved = false;
 const andPicks = new Map();
-const andStatusOf = f => andState.findings?.[f.id]?.status || "pending";
+const andStatusOf = f => findingStatus(andState, andReport, f);
 function andPickedOf(f) {
   if (!andPicks.has(f.id)) andPicks.set(f.id, new Set(pickable(f).filter(i => i.checked).map(i => i.key)));
   const keys = new Set(pickable(f).map(i => i.key));
